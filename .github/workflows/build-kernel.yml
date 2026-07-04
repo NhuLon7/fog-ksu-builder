@@ -1,0 +1,50 @@
+name: Build KernelSU-Next for Redmi 10C
+on:
+  workflow_dispatch: # Cho phép bạn bấm nút kích hoạt chạy bằng tay trên điện thoại
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Cài đặt thư viện môi trường Linux
+        run: |
+          sudo apt update
+          sudo apt install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.1-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev
+
+      - name: Tải bộ công cụ biên dịch (Clang & GCC)
+        run: |
+          mkdir toolchain && cd toolchain
+          git clone --depth=1 https://googlesource.com clang
+          git clone --depth=1 https://googlesource.com gcc64
+          cd ..
+          
+      - name: Tải mã nguồn Kernel Redmi 10C
+        run: |
+          git clone --depth=1 -b andromeda-mk2 https://github.com kernel
+          
+      - name: Tích hợp mã nguồn KernelSU-Next
+        run: |
+          cd kernel
+          curl -LSs "https://githubusercontent.com" | bash -
+          # Kích hoạt các thông số Kprobes bắt buộc cho KernelSU trong file config mặc định
+          echo "CONFIG_KPROBES=y" >> arch/arm64/configs/fog_defconfig
+          echo "CONFIG_HAVE_KPROBES=y" >> arch/arm64/configs/fog_defconfig
+          echo "CONFIG_KPROBE_EVENTS=y" >> arch/arm64/configs/fog_defconfig
+
+      - name: Tiến hành Biên dịch Kernel
+        run: |
+          export PATH="$(pwd)/toolchain/clang/bin:$(pwd)/toolchain/gcc64/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CROSS_COMPILE=aarch64-linux-android-
+          export CLANG_TRIPLE=aarch64-linux-gnu-
+          cd kernel
+          make O=out fog_defconfig
+          make -j$(nproc) O=out CC=clang
+
+      - name: Tải thành phẩm lên hệ thống đám mây
+        uses: actions/upload-artifact@v4
+        with:
+          name: KernelSU-Next-Redmi10C
+          path: kernel/out/arch/arm64/boot/Image.gz-dtb
+          
